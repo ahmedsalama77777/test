@@ -244,3 +244,139 @@ class PatrickBardockBrain {
                 return `👏 برافو عليكي! إجابة صح 100% (*${answers[0]}*).\nده انتي طلعتي أذكى من باتريك جين شخصياً! 😎✨\nاكتبي *العب* لو عايزة تحدي تاني.`;
             } else {
                 session.activeGame = null;
+                return `قربتي جداً بس مش بالظبط! الإجابة الصح كانت: *${answers[0]}* 😉\nما تزعليش، حتى المحققين بيغلطوا ساعات. اكتبي *فزورة* للتعويض!`;
+            }
+        }
+
+        if (session.activeGame === 'truth') {
+            session.activeGame = null;
+            return `🧐 *تحليل باتريك جين لإجابتك:*\n\n` +
+                `إجابتك صريحة وعفوية جداً، وده بيدل إن شخصيتك واضحة وما بتحبيش اللف والدوران. بصراحة ${CONFIG.OWNER_NAME} محظوظ بيكي فعلاً! 💛\n\n` +
+                `لو عايزة سؤال تاني اكتبي *صراحة* أو *العب*!`;
+        }
+
+        session.activeGame = null;
+        return this.generatePatrickDeduction(rawText, session);
+    }
+
+    static generatePatrickDeduction(rawText, session) {
+        const isQuestion = rawText.includes('؟') || rawText.includes('ليه') || rawText.includes('ازاي') || rawText.includes('امتي') || rawText.includes('فين');
+
+        if (isQuestion) {
+            const questionReplies = [
+                `سؤال ذكي جداً.. خليني أفكر فيه زي باتريك جين: غالباً الإجابة بتكون في التفاصيل الصغيرة اللي ما حدش بياخد باله منها. انتي رأيك إيه في الموضوع ده؟ 🧐`,
+                `هممم.. لو سألتي باردوك هيقولك "أكيد فيه مؤامرة في الموضوع"، بس أنا بقولك إن الحقيقة أبسط مما تتخيلي! احكيلي تفاصيل أكتر عشان أحللها صح 😉`,
+                `بصراحة ده سؤال محتاج كوباية شاي وتركيز عالي ☕.. ${CONFIG.OWNER_NAME} لما يرجع لازم نناقشه في النقطة دي، بس قوليلي انتي بتميلي لأي رأي؟`
+            ];
+            return questionReplies[Math.floor(Math.random() * questionReplies.length)];
+        }
+
+        const smartReplies = [
+            `من نبرة كلامك أقدر أستنتج إنك بتفكري في تفاصيل كتير النهاردة.. صح ولا أنا بيتهيألي؟ 🎩✨`,
+            `كلامك لفت انتباهي جداً! على فكرة، طريقة صياغتك للجمل بتفكرني بناس ذكية ودمها خفيف في نفس الوقت 😎`,
+            `بصي، أنا كمساعد ذكي مبرمج إني أراقب التفاصيل، وأقدر أقولك إن كلامك ده وراه قصة حلوة.. كمّلي، أنا سامعك كلي آذان صاغية! 👂💛`,
+            `لو باردوك كان مكاني دلوقتي كان رمى نكتة تفصلك ضحك، بس أنا هقولك: كمّلي كلامك لأن واضح إن عندك وجهة نظر تستحق تتسمع 😄`,
+            `عارف إن ${CONFIG.OWNER_NAME} سايبني هنا مخصوص عشان ما تحسيش بغيابه، وبصراحة الكلام معاكي مسلي جداً! تحبي نلعب لعبة قراءة أفكار ولا نكمل حكي؟ 🎲`
+        ];
+
+        return smartReplies[Math.floor(Math.random() * smartReplies.length)];
+    }
+}
+
+async function startWhatsApp() {
+    BOT_STATE.status = 'connecting';
+    const { state, saveCreds } = await useMultiFileAuthState(CONFIG.AUTH_DIR);
+    const { version } = await fetchLatestBaileysVersion();
+
+    const sock = makeWASocket({
+        version,
+        logger: pino({ level: 'silent' }),
+        printQRInTerminal: true,
+        auth: {
+            creds: state.creds,
+            keys: makeCacheableSignalKeyStore(state.keys, pino({ level: 'silent' }))
+        },
+        browser: ['Patrick-Bardock Bot', 'Chrome', '120.0.0'],
+        syncFullHistory: false
+    });
+
+    sock.ev.on('creds.update', saveCreds);
+
+    sock.ev.on('connection.update', (update) => {
+        const { connection, lastDisconnect, qr } = update;
+        if (qr) {
+            BOT_STATE.qr = qr;
+            BOT_STATE.status = 'qr_ready';
+        }
+        if (connection === 'close') {
+            BOT_STATE.qr = null;
+            BOT_STATE.status = 'disconnected';
+            const code = lastDisconnect?.error?.output?.statusCode;
+            if (code !== DisconnectReason.loggedOut) {
+                setTimeout(startWhatsApp, 5000);
+            } else {
+                fs.rmSync(CONFIG.AUTH_DIR, { recursive: true, force: true });
+                fs.mkdirSync(CONFIG.AUTH_DIR, { recursive: true });
+                setTimeout(startWhatsApp, 3000);
+            }
+        } else if (connection === 'open') {
+            BOT_STATE.qr = null;
+            BOT_STATE.status = 'connected';
+            BOT_STATE.number = sock.user?.id?.split(':')[0] || 'متصل';
+        }
+    });
+
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+        if (type !== 'notify') return;
+
+        for (const msg of messages) {
+            if (!msg.message || msg.key.fromMe || msg.key.remoteJid === 'status@broadcast') continue;
+
+            const remoteJid = msg.key.remoteJid;
+            if (remoteJid.endsWith('@g.us')) continue;
+
+            if (CONFIG.VIP_NUMBER && !remoteJid.includes(CONFIG.VIP_NUMBER)) {
+                continue;
+            }
+
+            const text =
+                msg.message.conversation ||
+                msg.message.extendedTextMessage?.text ||
+                msg.message.imageMessage?.caption ||
+                '';
+
+            if (!text.trim()) continue;
+
+            BOT_STATE.messagesCount++;
+
+            await sock.presenceSubscribe(remoteJid);
+            await sock.sendPresenceUpdate('composing', remoteJid);
+            await new Promise(r => setTimeout(r, 1200));
+
+            const reply = PatrickBardockBrain.processMessage(remoteJid, text);
+
+            await sock.sendMessage(remoteJid, { text: reply }, { quoted: msg });
+            await sock.sendPresenceUpdate('paused', remoteJid);
+        }
+    });
+}
+
+const app = express();
+app.get('/', async (req, res) => {
+    let body = '';
+    if (BOT_STATE.status === 'qr_ready' && BOT_STATE.qr) {
+        const img = await QRCode.toDataURL(BOT_STATE.qr);
+        body = `<h3>📱 امسح الكود لربط البوت</h3><img src="${img}" style="width:240px;border-radius:12px;border:5px solid #fff;"/>`;
+    } else if (BOT_STATE.status === 'connected') {
+        body = `<h2 style="color:#4ade80;">✅ البوت متصل وجاهز للتسلية! (${BOT_STATE.number})</h2>`;
+    } else {
+        body = `<h2 style="color:#facc15;">⏳ جاري تحضير البوت... حدث الصفحة بعد ثوانٍ</h2>`;
+    }
+
+    res.send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><meta http-equiv="refresh" content="8"><title>Patrick & Bardock Bot</title></head><body style="background:#0f172a;color:#fff;font-family:Tahoma;text-align:center;padding:40px;"><div style="max-width:450px;margin:auto;background:#1e293b;padding:25px;border-radius:16px;"><h1>🎩 مساعد باتريك & باردوك</h1>${body}<p>الرسائل المعالجة: <b>${BOT_STATE.messagesCount}</b></p></div></body></html>`);
+});
+
+app.listen(CONFIG.PORT, () => {
+    console.log(`Server running on ${CONFIG.PORT}`);
+    startWhatsApp();
+});
