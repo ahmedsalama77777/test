@@ -18,17 +18,12 @@ const {
     makeCacheableSignalKeyStore
 } = require('@whiskeysockets/baileys');
 
-// استدعاء ملفات المعرفة (يمكنك إضافة knowledge_2.js و knowledge_3.js لاحقاً بنفس الطريقة)
 const knowledgeBase1 = require('./knowledge_1');
 const ALL_KNOWLEDGE = [...knowledgeBase1];
 
-// ============================================================================
-// 1. الإعدادات العامة (خصص رقم حبيبتك هنا ليعاملها معاملة ملكية خاصة!)
-// ============================================================================
 const CONFIG = {
     PORT: process.env.PORT || 3000,
     AUTH_DIR: path.join(__dirname, 'auth_info'),
-    // ضع رقمها هنا بصيغة دولية بدون + (مثال لمصر: 2010xxxxxxxx) أو اتركه فارغاً ليرد على الجميع بنفس الذكاء
     VIP_NUMBER: process.env.VIP_NUMBER || '',
     OWNER_NAME: 'أحمد'
 };
@@ -44,20 +39,17 @@ const BOT_STATE = {
     messagesCount: 0
 };
 
-// ============================================================================
-// 2. معالج النصوص العربية الذكي (Arabic NLP Normalizer)
-// ============================================================================
 class TextAnalyzer {
     static normalize(text) {
         if (!text) return '';
         return text
             .toLowerCase()
-            .replace(/[\u064B-\u065F\u0670]/g, '') // إزالة التشكيل
+            .replace(/[\u064B-\u065F\u0670]/g, '')
             .replace(/[أإآ]/g, 'ا')
             .replace(/ة/g, 'ه')
             .replace(/ى/g, 'ي')
-            .replace(/(.)\1{2,}/g, '$1$1') // تقليل الحروف المكررة مثل: ههههههه -> هه
-            .replace(/[^\w\s\u0600-\u06FF]/g, ' ') // إزالة الرموز الغريبة
+            .replace(/(.)\1{2,}/g, '$1$1')
+            .replace(/[^\w\s\u0600-\u06FF]/g, ' ')
             .replace(/\s+/g, ' ')
             .trim();
     }
@@ -68,7 +60,6 @@ class TextAnalyzer {
         return normalized.split(' ').filter(w => w.length > 1 && !stopWords.has(w));
     }
 
-    // حساب نسبة التشابه بين جملتين
     static calculateScore(userText, entry) {
         const normUser = this.normalize(userText);
         const userTokens = this.getTokens(userText);
@@ -76,16 +67,12 @@ class TextAnalyzer {
 
         for (const pattern of entry.patterns) {
             const normPattern = this.normalize(pattern);
-
-            // تطابق تام
             if (normUser === normPattern) return 1.0;
 
-            // احتواء الجملة على العبارة المفتاحية
             if (normUser.includes(normPattern) && normPattern.length >= 4) {
                 maxScore = Math.max(maxScore, 0.88);
             }
 
-            // حساب تشابه الكلمات (Jaccard + Overlap)
             const patternTokens = this.getTokens(pattern);
             if (patternTokens.length === 0) continue;
 
@@ -106,9 +93,6 @@ class TextAnalyzer {
     }
 }
 
-// ============================================================================
-// 3. إدارة الألعاب التفاعلية وحالة الجلسة لكل محادثة
-// ============================================================================
 class SessionManager {
     constructor() {
         this.sessions = new Map();
@@ -117,7 +101,7 @@ class SessionManager {
     getSession(jid) {
         if (!this.sessions.has(jid)) {
             this.sessions.set(jid, {
-                activeGame: null, // 'mind_reader' | 'riddle' | 'truth'
+                activeGame: null,
                 gameStep: 0,
                 gameData: {},
                 lastTopic: null,
@@ -131,21 +115,16 @@ class SessionManager {
 
 const sessions = new SessionManager();
 
-// ============================================================================
-// 4. عقل باتريك جين وباردوك (The Brain & Games Engine)
-// ============================================================================
 class PatrickBardockBrain {
     static processMessage(jid, rawText) {
         const session = sessions.getSession(jid);
         session.interactionCount++;
         const cleanText = TextAnalyzer.normalize(rawText);
 
-        // 1. التحقق إذا كان هناك لعبة نشطة حالياً
         if (session.activeGame) {
             return this.handleActiveGame(session, cleanText, rawText);
         }
 
-        // 2. أوامر بدء الألعاب التفاعلية
         if (cleanText.includes('اقرا افكاري') || cleanText.includes('قراءه افكار') || cleanText.includes('سحر') || cleanText === '1') {
             return this.startMindReaderGame(session);
         }
@@ -167,7 +146,6 @@ class PatrickBardockBrain {
                 `4️⃣ أو احكيلي أي حاجة حصلت في يومك وهحللها لك زي المحققين!`;
         }
 
-        // 3. تحليل العمليات الحسابية السريعة (مثال: احسب 25 * 4)
         const mathMatch = rawText.match(/(?:احسب|كام)\s*([\d\s+\-*/().]+)/i);
         if (mathMatch) {
             try {
@@ -176,10 +154,9 @@ class PatrickBardockBrain {
                     const result = Function(`"use strict"; return (${expr})`)();
                     return `🧮 من نظرة واحدة بدون آلة حاسبة: الناتج هو *${result}*.\n(باتريك جين بيقولك: الأرقام عمرها ما بتكدب، عكس البشر 😉)`;
                 }
-            } catch (e) { /* تجاهل */ }
+            } catch (e) {}
         }
 
-        // 4. البحث في قاعدة المعرفة الضخمة (Knowledge Base)
         let bestMatch = null;
         let highestScore = 0;
 
@@ -198,11 +175,9 @@ class PatrickBardockBrain {
             return selectedReply.replace(/\{OWNER\}/g, CONFIG.OWNER_NAME);
         }
 
-        // 5. رد ذكي استنتاجي على طريقة باتريك جين عند عدم وجود تطابق مباشر
         return this.generatePatrickDeduction(rawText, session);
     }
 
-    // --- لعبة قراءة الأفكار على طريقة باتريك جين ---
     static startMindReaderGame(session) {
         session.activeGame = 'mind_reader';
         session.gameStep = 1;
@@ -216,7 +191,6 @@ class PatrickBardockBrain {
             `لما تخلصي حساب، ابعتيلي كلمة *"تم"* وهقولك الرقم اللي في دماغك حالاً! 🔮`;
     }
 
-    // --- لعبة الفوازير ---
     static startRiddleGame(session) {
         const riddles = [
             { q: 'حاجة كل ما بتاخد منها بتكبر، وكل ما بتحط فيها بتصغر.. إيه هي؟', a: ['الحفره', 'حفره'] },
@@ -231,9 +205,42 @@ class PatrickBardockBrain {
         return `🧠 *لغز المحققين:*\n\n"${chosen.q}"\n\nمعاكي محاولتين.. ورّيني ذكاءك! (أو اكتبي *استسلم* لو صعبة 😉)`;
     }
 
-    // --- لعبة الصراحة ---
     static startTruthGame(session) {
         const questions = [
             `🔍 *سؤال صراحة:* إيه أكتر حاجة بتعجبك في شخصية ${CONFIG.OWNER_NAME}، وإيه أكتر حاجة بتجننك منه؟ (سرك في بير، مش هقوله.. غالباً يعني 😂)`,
             `🔍 *سؤال صراحة:* لو تقدري تسافري أي مكان في العالم دلوقتي حالاً، هتروحي فين ومين أول حد هتاخديه معاكي؟`,
             `🔍 *سؤال صراحة:* إيه الموقف اللي كل ما تفتكريه بتموتي من الضحك لوحدك؟`,
+            `🔍 *سؤال صراحة:* بتحكمي على الناس من أول نظرة زي باتريك جين، ولا بتديهم فرص كتير؟`
+        ];
+        const q = questions[Math.floor(Math.random() * questions.length)];
+        session.activeGame = 'truth';
+        return q;
+    }
+
+    static handleActiveGame(session, cleanText, rawText) {
+        if (cleanText === 'خروج' || cleanText === 'الغاء' || cleanText === 'كفايه') {
+            session.activeGame = null;
+            return 'تمام، خرجنا من اللعبة! نرجع لدردشتنا العادية.. تحبي نتكلم في إيه؟ 😊';
+        }
+
+        if (session.activeGame === 'mind_reader') {
+            session.activeGame = null;
+            return `🔮 *بصي في عيني كويس...*\n\n` +
+                `من طريقة كتابتك لكلمة "${rawText}" وسرعة ردك، عقلي الباطن بيقولي إن الرقم اللي في دماغك دلوقتي هو:\n\n` +
+                `✨ **رقم 4** ✨\n\n` +
+                `صح ولا باتريك جين عمره ما بيخيب؟ 😎🎩\n(لو عايزة لعبة تانية اكتبي *العب*)`;
+        }
+
+        if (session.activeGame === 'riddle') {
+            const answers = session.gameData.a;
+            if (cleanText.includes('استسلم') || cleanText.includes('معرفش') || cleanText.includes('مش عارفه')) {
+                session.activeGame = null;
+                return `بسيطة! الإجابة هي: *${answers[0]}* 😄\nتحبي فزورة تانية؟ اكتبي *فزورة*!`;
+            }
+
+            const isCorrect = answers.some(ans => cleanText.includes(TextAnalyzer.normalize(ans)));
+            if (isCorrect) {
+                session.activeGame = null;
+                return `👏 برافو عليكي! إجابة صح 100% (*${answers[0]}*).\nده انتي طلعتي أذكى من باتريك جين شخصياً! 😎✨\nاكتبي *العب* لو عايزة تحدي تاني.`;
+            } else {
+                session.activeGame = null;
