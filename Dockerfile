@@ -1,7 +1,11 @@
 FROM node:20-slim
 
-# تثبيت git وتحويل بروتوكول SSH إلى HTTPS تلقائياً لحل مشكلة libsignal في Baileys
-RUN apt-get update && apt-get install -y git && rm -rf /var/lib/apt/lists/* \
+# تثبيت شهادات الأمان ca-certificates وأداة git لحل مشكلة الاتصال بـ GitHub
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    git \
+    && update-ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
     && git config --global url."https://github.com/".insteadOf "ssh://git@github.com/" \
     && git config --global url."https://".insteadOf "git://"
 
